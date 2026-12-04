@@ -1,0 +1,27 @@
+# ===================== NEXUS AI backend =====================
+# Core web framework
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+
+# Data / ORM
+sqlalchemy>=2.0,<3.0
+alembic>=1.13
+pydantic>=2.5
+pydantic-settings>=2.1
+email-validator>=2.1
+
+# Auth / security
+pyjwt>=2.8
+
+# Document processing
+pypdf>=4.0
+
+# PostgreSQL driver (pgvector similarity is done in SQL when USE_PGVECTOR=true)
+psycopg[binary]>=3.1
+
+# HTTP client (OpenAI-compatible provider + async calls)
+httpx>=0.27
+
+# ===================== Dev / test =====================
+pytest>=8.0
