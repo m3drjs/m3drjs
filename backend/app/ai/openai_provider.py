@@ -1,6 +1,7 @@
 """OpenAI-compatible provider (chat + embeddings) using httpx."""
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 
 import httpx
@@ -14,12 +15,18 @@ def _to_dicts(messages: list[Message]) -> list[dict]:
 
 
 class OpenAILLMProvider(LLMProvider):
+    """Works with OpenAI and any OpenAI-compatible API (Groq, Together, Ollama, vLLM, LM Studio...)."""
+
     name = "openai"
 
-    def __init__(self):
+    def __init__(self, transport: httpx.BaseTransport | None = None):
         self.model = settings.OPENAI_MODEL
         self._base = settings.OPENAI_BASE_URL.rstrip("/")
         self._key = settings.OPENAI_API_KEY
+        self._transport = transport
+
+    def _client(self) -> httpx.Client:
+        return httpx.Client(timeout=60, transport=self._transport)
 
     def _headers(self) -> dict:
         return {
@@ -34,7 +41,7 @@ class OpenAILLMProvider(LLMProvider):
             "temperature": kwargs.get("temperature", 0.7),
             "stream": False,
         }
-        with httpx.Client(timeout=60) as client:
+        with self._client() as client:
             resp = client.post(
                 f"{self._base}/chat/completions", headers=self._headers(), json=payload
             )
@@ -49,7 +56,7 @@ class OpenAILLMProvider(LLMProvider):
             "temperature": kwargs.get("temperature", 0.7),
             "stream": True,
         }
-        with httpx.Client(timeout=60) as client:
+        with self._client() as client:
             with client.stream(
                 "POST",
                 f"{self._base}/chat/completions",
@@ -64,30 +71,33 @@ class OpenAILLMProvider(LLMProvider):
                     if data == "[DONE]":
                         break
                     try:
-                        chunk = __import__("json").loads(data)
-                        delta = chunk["choices"][0]["delta"].get("content", "")
-                        if delta:
-                            yield delta
-                    except Exception:
+                        chunk = json.loads(data)
+                        delta = chunk["choices"][0]["delta"].get("content") or ""
+                    except (ValueError, KeyError, IndexError):
                         continue
+                    if delta:
+                        yield delta
 
 
 class OpenAIEmbeddingProvider(EmbeddingProvider):
     name = "openai"
 
-    def __init__(self):
+    def __init__(self, transport: httpx.BaseTransport | None = None):
         self.model = settings.OPENAI_EMBEDDING_MODEL
         self._base = settings.OPENAI_BASE_URL.rstrip("/")
         self._key = settings.OPENAI_API_KEY
         self.dim = settings.EMBEDDING_DIM
+        self._transport = transport
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         payload = {"model": self.model, "input": texts}
+        if "text-embedding-3" in self.model:
+            payload["dimensions"] = self.dim  # keep vectors consistent with EMBEDDING_DIM
         headers = {
             "Authorization": f"Bearer {self._key}",
             "Content-Type": "application/json",
         }
-        with httpx.Client(timeout=60) as client:
+        with httpx.Client(timeout=60, transport=self._transport) as client:
             resp = client.post(
                 f"{self._base}/embeddings", headers=headers, json=payload
             )
@@ -95,6 +105,3 @@ class OpenAIEmbeddingProvider(EmbeddingProvider):
             data = resp.json()
         return [item["embedding"] for item in data["data"]]
 
-
-class NoApiKeyError(RuntimeError):
-    pass
