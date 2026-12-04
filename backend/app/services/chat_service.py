@@ -79,7 +79,7 @@ def _document_context(db: Session, user_id: int, query: str, k: int = 4):
 
     qv = get_embedder().embed([query])[0]
     results = vector_search(
-        models.DocumentChunk, db, user_id=user_id, query_vector=qv, k=k, threshold=0.05
+        models.DocumentChunk, db, user_id=user_id, query_vector=qv, k=k, threshold=0.03
     )
     context = "\n\n".join(f"[{c.document.original_name} p.{c.page_start}]\n{c.content}" for _, c in results)
     citations = [

@@ -36,8 +36,44 @@ def extract_pages(filename: str, raw: bytes) -> list[str]:
                 pages.append(page.extract_text() or "")
             except Exception:  # pragma: no cover - damaged page
                 pages.append("")
-        return pages
-    return [raw.decode("utf-8", errors="replace")]
+        return clean_pages(pages)
+    return clean_pages([raw.decode("utf-8", errors="replace")])
+
+
+_CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2022\u25cf\u25aa\uf0b7]")
+_PAGE_NUM = re.compile(r"\d+")
+
+
+def clean_pages(pages: list[str]) -> list[str]:
+    """Normalize PDF text: strip bullet glyphs/control chars, remove running
+    headers/footers that repeat on most pages, and re-join wrapped lines."""
+    split = [[_CTRL.sub(" ", ln).strip() for ln in pg.splitlines()] for pg in pages]
+    # Running headers/footers: same line (ignoring digits) on >= 60% of pages.
+    if len(split) >= 3:
+        from collections import Counter
+
+        counts = Counter(
+            key for lines in split for key in {_PAGE_NUM.sub("#", ln) for ln in lines if ln}
+        )
+        repeated = {k for k, c in counts.items() if c >= 0.6 * len(split)}
+        split = [[ln for ln in lines if _PAGE_NUM.sub("#", ln) not in repeated] for lines in split]
+
+    cleaned: list[str] = []
+    for lines in split:
+        out: list[str] = []
+        for ln in lines:
+            ln = " ".join(ln.split())
+            if not ln:
+                if out and out[-1] != "":
+                    out.append("")
+                continue
+            # Merge soft-wrapped continuation lines into the previous line.
+            if out and out[-1] and not re.search(r"[.!?:;]$", out[-1]) and ln[0].islower():
+                out[-1] = f"{out[-1]} {ln}"
+            else:
+                out.append(ln)
+        cleaned.append("\n".join(out).strip())
+    return cleaned
 
 
 def extract_text(filename: str, raw: bytes) -> tuple[str, int]:
@@ -46,7 +82,7 @@ def extract_text(filename: str, raw: bytes) -> tuple[str, int]:
 
 
 # --------------------------- chunking -------------------------------------
-_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+|\n{2,}")
+_SENT_SPLIT = re.compile(r"(?<=[^\d\s][.!?])[ \t]+|\n+")
 
 
 def chunk_pages(
@@ -70,7 +106,7 @@ def chunk_pages(
     cur_len = 0
     for unit in units:
         if cur and cur_len + len(unit[0]) + 1 > max_chars:
-            chunks.append((" ".join(u[0] for u in cur), cur[0][1], cur[-1][1]))
+            chunks.append(("\n".join(u[0] for u in cur), cur[0][1], cur[-1][1]))
             # Carry trailing sentences forward as overlap.
             carry: list[tuple[str, int]] = []
             carry_len = 0
@@ -83,7 +119,7 @@ def chunk_pages(
         cur.append(unit)
         cur_len += len(unit[0]) + 1
     if cur:
-        chunks.append((" ".join(u[0] for u in cur), cur[0][1], cur[-1][1]))
+        chunks.append(("\n".join(u[0] for u in cur), cur[0][1], cur[-1][1]))
     return chunks
 
 
