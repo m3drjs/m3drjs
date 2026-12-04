@@ -63,3 +63,7 @@ pgdata/
 # Misc
 *.tmp
 .cache/
+
+# TypeScript incremental build info
+*.tsbuildinfo
+next-env.d.ts.bak

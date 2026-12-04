@@ -5,6 +5,7 @@ import { Providers } from "@/components/providers";
 export const metadata: Metadata = {
   title: "NEXUS AI — Your AI Personal Workspace",
   description: "Chat, documents, knowledge, tasks and learning — unified by AI.",
+  icons: { icon: "/favicon.svg" },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

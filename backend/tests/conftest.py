@@ -6,7 +6,8 @@ import tempfile
 
 # Configure the environment BEFORE the app is imported.
 _tmpdir = tempfile.mkdtemp(prefix="nexus-test-")
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmpdir}/test.db"
+# CI can point TEST_DATABASE_URL at PostgreSQL; default is an isolated SQLite file.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{_tmpdir}/test.db")
 os.environ["AI_PROVIDER"] = "mock"
 os.environ["EMBEDDING_PROVIDER"] = "mock"
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-long-enough-for-hs256"
