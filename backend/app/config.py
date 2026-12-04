@@ -63,6 +63,15 @@ class Settings(BaseSettings):
     # Uploaded raw files are not persisted by default (only extracted text).
 
     @property
+    def sqlalchemy_url(self) -> str:
+        """Normalize postgres URLs to the psycopg (v3) driver."""
+        url = self.DATABASE_URL
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
+
+    @property
     def is_sqlite(self) -> bool:
         return self.DATABASE_URL.startswith("sqlite")
 
