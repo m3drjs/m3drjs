@@ -22,10 +22,17 @@ services:
   backend:
     build: ./backend
     restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
+    # Values come from .env (read automatically by Compose for ${...}); defaults apply if unset.
     environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (python -c "import secrets;print(secrets.token_urlsafe(48))")}
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-mock}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
       DATABASE_URL: postgresql://${POSTGRES_USER:-nexus}:${POSTGRES_PASSWORD:-nexus_password}@db:5432/${POSTGRES_DB:-nexus}
       USE_PGVECTOR: "true"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}

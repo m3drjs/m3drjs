@@ -39,7 +39,7 @@ Open **http://localhost:3000**. API docs are at **http://localhost:8000/docs**.
 
 ### Option B: Local dev (SQLite, no services needed)
 
-Requirements: Python 3.11+, Node 20+.
+Requirements: Python 3.11+, Node 20+, and bash (on Windows use WSL or Git Bash).
 
 ```bash
 ./scripts/dev.sh              # installs deps, migrates, runs API :8000 + web :3000
@@ -107,6 +107,25 @@ CI (GitHub Actions) is defined in [`.github/ci/ci.yml`](.github/ci/ci.yml). See 
 ├── docker-compose.yml
 └── .env.example
 ```
+
+## Troubleshooting
+
+| Symptom | Cause / fix |
+| --- | --- |
+| `error: externally-managed-environment` from pip | Your OS protects system Python. Use `./scripts/dev.sh` (it installs into `backend/.venv`), or run `python3 -m venv .venv && source .venv/bin/activate` yourself. |
+| `No module named venv` / `ensurepip is not available` | Debian/Ubuntu: `sudo apt install python3-venv` |
+| `TypeError: unsupported operand type(s) for \|` on startup | Python is older than 3.11. Install 3.11+. |
+| `./scripts/dev.sh: Permission denied` or `bash\r: No such file` | Run `chmod +x scripts/*.sh`. On Windows use **WSL** or Git Bash, and make sure Git didn't convert line endings (`git config core.autocrlf input`). |
+| `Port 8000/3000 is already in use` | Another server (or an old run) is still up. Stop it, e.g. `lsof -i :8000`, then `kill <pid>`. |
+| Web page loads but every action fails / "Failed to fetch" | The backend isn't running or `BACKEND_URL` is wrong. Check `http://localhost:8000/health`. For `next build`/Docker, `BACKEND_URL` is baked in **at build time**: rebuild after changing it. |
+| `no such table: users` | Migrations weren't run in the folder the app uses. SQLite's `./nexus.db` is relative to the **current directory**, so run `alembic upgrade head` and `uvicorn` from `backend/`. |
+| Uploaded PDF shows **Failed: No extractable text** | It's a scanned/image-only PDF. OCR isn't supported yet, so use a text-based PDF. |
+| `413 File too large` | Raise `MAX_UPLOAD_MB` in `.env`. |
+| Docker: `required variable SECRET_KEY is missing` | Run `cp .env.example .env` and set `SECRET_KEY`. |
+| Docker: `extension "vector" is not available` | Use the `pgvector/pgvector` image, not plain `postgres`. On managed Postgres, enable the `vector` extension (needs admin rights) or set `USE_PGVECTOR=false`. |
+| App refuses to start: `SECRET_KEY must be set to a strong random value` | This is intentional when `ENVIRONMENT=production`. Generate one with `python -c "import secrets;print(secrets.token_urlsafe(48))"`. |
+| Search/RAG results got worse after switching to OpenAI | Old vectors came from the mock embedder. Re-upload documents and re-save notes so all embeddings come from the same model. |
+| `429 Rate limit exceeded` | Too many requests per minute from one IP. Wait, or raise `RATE_LIMIT_PER_MINUTE`. |
 
 ## Documentation
 
