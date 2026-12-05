@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 
+from app.ai.base import ProviderError
+from app.core.logging import get_logger
 from app.core.deps import CurrentUser, DbSession, rate_limit_dependency
 from app.db import models
 from app.schemas.common import MessageResponse
@@ -19,6 +21,7 @@ from app.schemas.conversation import (
 )
 from app.services import chat_service
 
+logger = get_logger("nexus.chat")
 router = APIRouter(prefix="/conversations", tags=["ai-assistant"])
 
 
@@ -105,13 +108,25 @@ def stream_message(
     conv = chat_service.get_conversation_or_404(db, conversation_id, user.id)
 
     def event_gen():
-        for chunk, citations in chat_service.generate_reply(
-            db, conv, payload.message, payload.use_memory, payload.use_documents
-        ):
-            if chunk:
-                yield _sse({"type": "token", "content": chunk})
-            if citations:
-                yield _sse({"type": "citations", "citations": citations})
+        try:
+            for chunk, citations in chat_service.generate_reply(
+                db, conv, payload.message, payload.use_memory, payload.use_documents
+            ):
+                if chunk:
+                    yield _sse({"type": "token", "content": chunk})
+                if citations:
+                    yield _sse({"type": "citations", "citations": citations})
+        except ProviderError as e:
+            # Headers are already sent, so report failures in-band.
+            db.rollback()
+            logger.warning("AI provider error during chat stream: %s", e)
+            yield _sse({"type": "error", "message": f"AI provider error: {e}"})
+            return
+        except Exception:  # pragma: no cover - defensive
+            db.rollback()
+            logger.exception("chat stream failed")
+            yield _sse({"type": "error", "message": "The assistant failed to respond. Please try again."})
+            return
         last = db.execute(
             select(models.Message)
             .where(models.Message.conversation_id == conv.id, models.Message.role == "assistant")

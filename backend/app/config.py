@@ -41,15 +41,37 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
 
-    # AI providers
-    AI_PROVIDER: Literal["mock", "openai"] = "mock"
-    AI_MODEL: str = "mock-model"
-    EMBEDDING_PROVIDER: Literal["mock", "openai"] = "mock"
+    # AI providers -------------------------------------------------------
+    # AI_PROVIDER: mock | openai | anthropic | gemini | ollama
+    # EMBEDDING_PROVIDER: mock | openai | gemini | ollama  (Anthropic has no embeddings API)
+    AI_PROVIDER: Literal["mock", "openai", "anthropic", "gemini", "ollama"] = "mock"
+    EMBEDDING_PROVIDER: Literal["mock", "openai", "gemini", "ollama"] = "mock"
+    AI_TIMEOUT_SECONDS: float = 120.0
+    AI_MAX_TOKENS: int = 4096
+    MOCK_SEED: int = 42
+
+    # OpenAI or any OpenAI-compatible endpoint (Groq, OpenRouter, vLLM, LM Studio...)
     OPENAI_API_KEY: str = ""
     OPENAI_BASE_URL: str = "https://api.openai.com/v1"
     OPENAI_MODEL: str = "gpt-4o-mini"
     OPENAI_EMBEDDING_MODEL: str = "text-embedding-3-small"
-    MOCK_SEED: int = 42
+
+    # Anthropic (Claude)
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_BASE_URL: str = "https://api.anthropic.com"
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5"
+    ANTHROPIC_VERSION: str = "2023-06-01"
+
+    # Google Gemini
+    GEMINI_API_KEY: str = ""
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
+
+    # Ollama (local)
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "llama3.2"
+    OLLAMA_EMBEDDING_MODEL: str = "nomic-embed-text"
 
     # CORS (comma-separated allowed origins)
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"

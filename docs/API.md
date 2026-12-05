@@ -16,12 +16,15 @@ Errors use FastAPI's format: `{"detail": "message"}` (validation errors return a
 | 413 / 415 | Upload too large / unsupported type |
 | 422 | Validation error |
 | 429 | Rate limited (`Retry-After` header) |
+| 502 | The configured AI provider failed. `detail` explains why, e.g. a missing key, 401 or quota |
 
 ## System
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/health` | `{status, version, environment, ai_provider}` |
+| GET | `/health` | `{status, version, environment, ai_provider}` (public) |
+| GET | `/system/ai` | Active models: `llm{provider, model, generative, ok, error?}`, `embeddings{provider, model, dim, identity, ok, error?, index{vectors, stale, dim}}`. `stale` counts the current user's vectors made by a different embedding model. No secrets are returned. |
+| POST | `/system/reindex` | Re-embed all of the current user's document chunks and notes with the active embedding model → `{chunks, notes, embedding}` |
 
 ## Auth (`/auth`)
 
@@ -56,6 +59,8 @@ data: {"type": "token", "content": "Hello "}
 data: {"type": "citations", "citations": [{"chunk_id": 3, "document_id": 1, "document": "paper.pdf", "page": 2, "snippet": "…", "score": 0.41}]}
 data: {"type": "done", "conversation_id": 7, "message_id": 42}
 ```
+
+If the AI provider fails mid-stream (bad key, quota, network), the stream ends with `data: {"type": "error", "message": "AI provider error: …"}` instead of `done`.
 
 ## Document Intelligence (`/documents`)
 
@@ -97,17 +102,19 @@ data: {"type": "done", "conversation_id": 7, "message_id": 42}
 
 ## Learning Studio (`/learning`)
 
+With a generative provider, quizzes, flashcards and plans are written by the configured LLM and validated. Otherwise (mock provider, or invalid output) deterministic rules are used. `meta.generator` is `"llm"` or `"rules"`.
+
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/learning/quizzes` | List |
-| POST | `/learning/quizzes` | `{title, document_id? or text?, num_questions}` → generated multiple-choice quiz |
+| POST | `/learning/quizzes` | `{title, document_id? or text?, num_questions}` → generated multiple-choice quiz with `meta{generator, provider, model}` |
 | GET / DELETE | `/learning/quizzes/{id}` | Read / delete |
 | POST | `/learning/quizzes/{id}/submit` | `{answers: [optionIndex…]}` → `{score, correct, total, results[]}` (also logs a session) |
 | GET / POST | `/learning/flashcards` | List (`?document_id=`) / create `{front, back, document_id?}` |
-| POST | `/learning/flashcards/generate` | `{document_id? or text?, count}` |
+| POST | `/learning/flashcards/generate` | `{document_id? or text?, count}` → cards (each with `meta`) |
 | POST | `/learning/flashcards/{id}/review` | `{rating: 0-3}` (again, hard, good, easy) → updated `ease`, `last_reviewed` |
 | DELETE | `/learning/flashcards/{id}` | Delete |
-| GET / POST | `/learning/study-plans` | List / create `{title, goal, days (1-30)}` → day-by-day schedule |
+| GET / POST | `/learning/study-plans` | List / create `{title, goal, days (1-30), document_id?}` → `schedule[{day, focus, minutes, tasks[]}]`, `meta` |
 | DELETE | `/learning/study-plans/{id}` | Delete |
 | GET / POST | `/learning/sessions` | List / log `{study_plan_id?, duration_minutes, score (0-1), note}` |
 | GET | `/learning/progress` | Aggregate learning statistics |

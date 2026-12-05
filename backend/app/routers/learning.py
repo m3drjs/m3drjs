@@ -46,26 +46,29 @@ class FlashcardReviewRequest(BaseModel):
     rating: int = Field(ge=0, le=3)
 
 
-def _source_text(db, user_id: int, document_id: int | None, text: str | None) -> str:
+def _source_parts(db, user_id: int, document_id: int | None, text: str | None) -> list[str]:
+    """Source material as a list of passages (document chunks, or paragraphs of pasted text)."""
     if document_id is not None:
         doc = get_document_or_404(db, document_id, user_id)
         if not doc.chunks:
             raise HTTPException(status.HTTP_409_CONFLICT, "Document has no processed text yet.")
-        return " ".join(c.content for c in doc.chunks)
+        return [c.content for c in sorted(doc.chunks, key=lambda c: c.index)]
     if text and text.strip():
-        return text
+        return [p for p in text.split("\n\n") if p.strip()] or [text]
     raise HTTPException(422, "Provide document_id or text.")
 
 
 # ------------------------------- quizzes ----------------------------------
 @router.post("/quizzes", response_model=QuizOut, status_code=status.HTTP_201_CREATED)
 def generate_quiz(payload: QuizGenerateRequest, user: CurrentUser = None, db: DbSession = None):
-    source = _source_text(db, user.id, payload.document_id, payload.text)
-    quiz = learning_service.generate_quiz(db, user.id, payload.title, source, payload.num_questions)
-    if payload.document_id:
-        quiz.document_id = payload.document_id
+    parts = _source_parts(db, user.id, payload.document_id, payload.text)
+    quiz = learning_service.generate_quiz(
+        db, user.id, payload.title, parts, payload.num_questions, document_id=payload.document_id
+    )
+    if not quiz.questions:
+        db.delete(quiz)
         db.commit()
-        db.refresh(quiz)
+        raise HTTPException(422, "Not enough material to build a quiz. Provide a longer text.")
     return quiz
 
 
@@ -127,11 +130,8 @@ def create_flashcard(payload: FlashcardCreate, user: CurrentUser = None, db: DbS
 
 @router.post("/flashcards/generate", response_model=list[FlashcardOut], status_code=status.HTTP_201_CREATED)
 def generate_flashcards(payload: FlashcardGenerateRequest, user: CurrentUser = None, db: DbSession = None):
-    source = _source_text(db, user.id, payload.document_id, payload.text)
-    cards = learning_service.generate_flashcards(db, user.id, source, payload.document_id, payload.count)
-    for c in cards:
-        db.refresh(c)
-    return cards
+    parts = _source_parts(db, user.id, payload.document_id, payload.text)
+    return learning_service.generate_flashcards(db, user.id, parts, payload.document_id, payload.count)
 
 
 @router.get("/flashcards", response_model=list[FlashcardOut])
@@ -171,7 +171,8 @@ def delete_flashcard(card_id: int, user: CurrentUser = None, db: DbSession = Non
 # ------------------------------ study plans -------------------------------
 @router.post("/study-plans", response_model=StudyPlanOut, status_code=status.HTTP_201_CREATED)
 def create_study_plan(payload: StudyPlanCreate, user: CurrentUser = None, db: DbSession = None):
-    return learning_service.create_study_plan(db, user.id, payload.title, payload.goal, payload.days)
+    parts = _source_parts(db, user.id, payload.document_id, None) if payload.document_id is not None else None
+    return learning_service.create_study_plan(db, user.id, payload.title, payload.goal, payload.days, parts)
 
 
 @router.get("/study-plans", response_model=list[StudyPlanOut])

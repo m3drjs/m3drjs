@@ -19,6 +19,13 @@
 | **Containers** | Backend and frontend images run as non-root users. |
 | **Dependencies** | Pinned lower bounds, plus `package-lock.json` for the frontend. |
 
+### AI provider keys
+
+- `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` are read only from the environment. They are sent only to the configured provider, in headers (`Authorization`, `x-api-key`, `x-goog-api-key`), never in URLs.
+- `GET /system/ai` requires authentication and reports provider, model and status only, never keys.
+- Provider error messages shown to users (HTTP 502 or SSE `error` events) contain the HTTP status and the provider's error text, never the key. A test verifies this.
+- LLM output used for quizzes, flashcards and plans is parsed as JSON and strictly validated (types, lengths, counts, index ranges) before it is stored.
+
 ## Known limitations and hardening roadmap
 
 - **Token storage.** The JWT is kept in `localStorage`. That's simple, but readable by injected scripts. Moving to `HttpOnly`, `SameSite` cookies with CSRF protection is planned.

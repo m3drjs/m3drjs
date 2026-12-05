@@ -10,10 +10,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.ai.base import ProviderError
+from app.ai.registry import describe as describe_ai
 from app.config import settings
 from app.core.logging import configure_logging, get_logger
 from app.db.session import init_db
-from app.routers import auth, conversations, dashboard, documents, knowledge, learning, productivity
+from app.routers import auth, conversations, dashboard, documents, knowledge, learning, productivity, system
 
 configure_logging(settings.LOG_LEVEL)
 logger = get_logger("nexus")
@@ -24,7 +26,14 @@ async def lifespan(_: FastAPI):
     # Dev/test convenience: create tables automatically. In production the
     # schema is managed by Alembic migrations (``alembic upgrade head``).
     init_db()
-    logger.info("NEXUS AI started (env=%s, ai=%s)", settings.ENVIRONMENT, settings.AI_PROVIDER)
+    ai = describe_ai()
+    logger.info(
+        "NEXUS AI started (env=%s, llm=%s/%s, embeddings=%s)",
+        settings.ENVIRONMENT, ai["llm"]["provider"], ai["llm"]["model"], ai["embeddings"]["identity"],
+    )
+    for part in ("llm", "embeddings"):
+        if not ai[part]["ok"]:
+            logger.warning("AI %s misconfigured: %s", part, ai[part]["error"])
     yield
 
 
@@ -65,13 +74,20 @@ async def request_context(request: Request, call_next):
     return response
 
 
+@app.exception_handler(ProviderError)
+async def provider_error(request: Request, exc: ProviderError):
+    """AI provider failures (bad key, quota, network) -> 502 with a safe message."""
+    logger.warning("AI provider error on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=502, content={"detail": f"AI provider error: {exc}"})
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception(request: Request, exc: Exception):  # pragma: no cover
     logger.exception("Unhandled error on %s", request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
-for r in (auth, conversations, documents, knowledge, productivity, learning, dashboard):
+for r in (auth, conversations, documents, knowledge, productivity, learning, dashboard, system):
     app.include_router(r.router, prefix=settings.API_V1_PREFIX)
 
 

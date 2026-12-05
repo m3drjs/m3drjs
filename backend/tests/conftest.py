@@ -17,6 +17,7 @@ os.environ["ENVIRONMENT"] = "development"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app.ai.registry import reset_providers  # noqa: E402
 from app.core.ratelimit import default_limiter  # noqa: E402
 from app.db.base import Base  # noqa: E402
 from app.db.session import engine  # noqa: E402
@@ -30,7 +31,9 @@ def _fresh_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     default_limiter.reset()
+    reset_providers()
     yield
+    reset_providers()
 
 
 @pytest.fixture()

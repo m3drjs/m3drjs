@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { Markdown } from "@/components/markdown";
 import { useToast } from "@/components/ui/toast";
 import { cn, formatBytes, formatDate } from "@/lib/utils";
+import { GeneratedBy } from "@/components/generated-by";
 
 interface QA {
   question: string;
@@ -211,6 +212,7 @@ export default function DocumentDetailPage() {
           <div className="scrollbar-thin max-h-[70vh] overflow-y-auto p-5">
             {tab === "summary" ? (
               <div className="space-y-4">
+                <GeneratedBy meta={doc.summary} />
                 <p className="text-sm leading-relaxed">{doc.summary.summary || "No summary."}</p>
                 {(doc.summary.key_points?.length ?? 0) > 0 && (
                   <div>

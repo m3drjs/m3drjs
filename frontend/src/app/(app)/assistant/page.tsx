@@ -120,6 +120,15 @@ export default function AssistantPage() {
             setMessages((m) => m.map((x) => (x.id === assistantKey ? { ...x, content: x.content + ev.content } : x)));
           } else if (ev.type === "citations") {
             setMessages((m) => m.map((x) => (x.id === assistantKey ? { ...x, citations: ev.citations } : x)));
+          } else if (ev.type === "error") {
+            setMessages((m) =>
+              m.map((x) =>
+                x.id === assistantKey
+                  ? { ...x, content: `${x.content}${x.content ? "\n\n" : ""}> ⚠️ ${ev.message}` }
+                  : x,
+              ),
+            );
+            toast(ev.message, "error");
           }
         },
         controller.signal,

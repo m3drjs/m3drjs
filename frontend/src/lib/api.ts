@@ -71,7 +71,9 @@ export const api = {
 export type StreamEvent =
   | { type: "token"; content: string }
   | { type: "citations"; citations: import("./types").Citation[] }
-  | { type: "done"; conversation_id: number; message_id: number | null };
+  | { type: "done"; conversation_id: number; message_id: number | null }
+  /** The AI provider failed mid-stream (bad key, quota, network). */
+  | { type: "error"; message: string };
 
 /** POST and consume a Server-Sent Events stream, invoking `onEvent` per event. */
 export async function streamSSE(

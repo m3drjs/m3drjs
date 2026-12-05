@@ -310,6 +310,8 @@ class Quiz(Base):
     title = Column(String(255), nullable=False)
     # questions: [{"question","options":[...],"answer_index","explanation"}]
     questions = Column(JSON, default=list, nullable=False)
+    # {"generator": "llm"|"rules", "provider", "model"}
+    meta = Column(JSON, default=dict, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     owner = relationship("User", back_populates="quizzes")
@@ -329,6 +331,7 @@ class Flashcard(Base):
     back = Column(Text, nullable=False)
     last_reviewed = Column(DateTime(timezone=True), nullable=True)
     ease = Column(Float, default=2.5, nullable=False)
+    meta = Column(JSON, default=dict, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     owner = relationship("User", back_populates="flashcards")
@@ -345,6 +348,7 @@ class StudyPlan(Base):
     goal = Column(Text, default="", nullable=False)
     # schedule: list of {day, focus, minutes}
     schedule = Column(JSON, default=list, nullable=False)
+    meta = Column(JSON, default=dict, nullable=False)
     created_at = Column(DateTime(timezone=True), default=_utcnow, nullable=False)
 
     owner = relationship("User", back_populates="study_plans")

@@ -38,9 +38,9 @@ Every user-owned table has an indexed `user_id` foreign key with `ON DELETE CASC
 | `tags` / `note_tags` | `name` / (`note_id`, `tag_id`) | Many-to-many |
 | `projects` | `name`, `description`, `color`, `status` | Deleting a project deletes its tasks |
 | `tasks` | `title`, `status` (indexed), `priority`, `due_date`, `order`, `project_id` | `status` doubles as the Kanban column |
-| `quizzes` | `title`, `document_id`, `questions` JSON | `[{question, options[], answer_index, explanation}]` |
-| `flashcards` | `front`, `back`, `ease`, `last_reviewed`, `document_id` | |
-| `study_plans` | `title`, `goal`, `schedule` JSON | `[{day, focus, minutes}]` |
+| `quizzes` | `title`, `document_id`, `questions` JSON, `meta` JSON | `[{question, options[], answer_index, explanation}]`; `meta = {generator: llm\|rules, provider, model}` |
+| `flashcards` | `front`, `back`, `ease`, `last_reviewed`, `document_id`, `meta` JSON | `meta` as above |
+| `study_plans` | `title`, `goal`, `schedule` JSON, `meta` JSON | `[{day, focus, minutes, tasks[]}]` |
 | `learning_sessions` | `study_plan_id`, `duration_minutes`, `score`, `note` | Quiz submissions also create sessions |
 
 ## Embeddings and pgvector

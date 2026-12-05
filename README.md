@@ -10,7 +10,7 @@ Next.js 15 · TypeScript · Tailwind · shadcn/ui · FastAPI · SQLAlchemy · Po
 
 ---
 
-NEXUS AI is a full-stack, self-hostable workspace. Every module is wired to a real REST API and database, and AI features go through a provider layer you can swap out. It ships with a **deterministic offline model**, so the whole app (RAG, summaries, quizzes, semantic search) works and is fully testable **with no API keys**. Set two environment variables to switch to OpenAI or any OpenAI-compatible endpoint.
+NEXUS AI is a full-stack, self-hostable workspace. Every module is wired to a real REST API and database, and AI features go through a provider layer you can swap out. It ships with a **deterministic offline model**, so the whole app (RAG, summaries, quizzes, semantic search) works and is fully testable **with no API keys**. Set a couple of environment variables to switch to **OpenAI** (or any OpenAI-compatible endpoint), **Anthropic Claude**, **Google Gemini** or local **Ollama** models. A real model then writes the quizzes, flashcards, study plans and document summaries itself.
 
 ## Features
 
@@ -61,28 +61,52 @@ The browser only calls the relative path `/api/v1`. Next.js proxies it to `BACKE
 
 ## Using a real LLM
 
+Pick a chat provider (`AI_PROVIDER`) and an embedding provider (`EMBEDDING_PROVIDER`) in `.env`. They can differ, e.g. Claude for chat with Gemini embeddings. Every variable is listed in [`.env.example`](.env.example).
+
+| Provider | `.env` | Chat | Embeddings |
+| --- | --- | --- | --- |
+| Offline mock (default) | `AI_PROVIDER=mock` | extractive | hashed bag-of-words |
+| OpenAI / compatible | `AI_PROVIDER=openai` · `OPENAI_API_KEY=sk-…` · `OPENAI_MODEL=gpt-4o-mini` | ✅ | ✅ `text-embedding-3-small` |
+| Anthropic Claude | `AI_PROVIDER=anthropic` · `ANTHROPIC_API_KEY=sk-ant-…` · `ANTHROPIC_MODEL=claude-haiku-4-5` | ✅ | ❌ (pair with another) |
+| Google Gemini | `AI_PROVIDER=gemini` · `GEMINI_API_KEY=…` · `GEMINI_MODEL=gemini-2.5-flash` | ✅ | ✅ `gemini-embedding-001` |
+| Ollama (local, free) | `AI_PROVIDER=ollama` · `OLLAMA_MODEL=llama3.2` | ✅ | ✅ `nomic-embed-text` |
+
 ```env
-AI_PROVIDER=openai
-EMBEDDING_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_MODEL=gpt-4o-mini
-OPENAI_EMBEDDING_MODEL=text-embedding-3-small
-# Any OpenAI-compatible server works (Ollama, vLLM, LM Studio, Groq, Together...):
-# OPENAI_BASE_URL=http://localhost:11434/v1
+# Example: Claude for chat + Gemini for embeddings
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+EMBEDDING_PROVIDER=gemini
+GEMINI_API_KEY=...
+
+# Example: fully local with Ollama  (ollama pull llama3.2 && ollama pull nomic-embed-text)
+AI_PROVIDER=ollama
+EMBEDDING_PROVIDER=ollama
+
+# OpenAI-compatible servers (Groq, OpenRouter, Together, vLLM, LM Studio...) use the openai provider:
+# AI_PROVIDER=openai  OPENAI_BASE_URL=https://api.groq.com/openai/v1  OPENAI_MODEL=llama-3.3-70b-versatile
 ```
 
-> If you change the embedding provider, re-upload documents (and re-save notes) so every vector comes from the same model.
+**What changes with a real model:**
+- **Quizzes.** Concept questions with plausible distractors and explanations. Options are shuffled, so the answer isn't always "A".
+- **Flashcards.** Atomic question/answer cards.
+- **Study plans.** Day-by-day focus, time budget and concrete tasks, optionally tailored to one of your documents.
+- **Summaries.** Long documents are summarized map-reduce style, so the whole file is covered, not only the first pages.
+- **Chat.** Answers are generative and cite numbered sources (`[1]`, `[2]`).
+
+Model output is parsed as JSON and validated (4 distinct options, a valid answer index, the right number of days…). Invalid output is retried once, with the error fed back to the model. If it is still invalid, or the provider is unreachable, NEXUS falls back to the built-in rule-based generators, so features never break. Every item shows a badge with the model that wrote it, or "rule-based".
+
+**Settings → AI & system** shows the active models. It also reports configuration errors (e.g. a missing API key) and, after you change the embedding model, how many stored vectors are outdated, with a **Re-index** button. Provider failures surface as clear messages: an in-chat error, or HTTP 502 with the reason.
 
 ## Testing
 
 ```bash
 ./scripts/test.sh                                         # everything below
-cd backend && python -m pytest                            # 32 API/service tests (SQLite + mock AI)
+cd backend && python -m pytest                            # 57 API/service tests (SQLite + mock AI)
 TEST_DATABASE_URL=postgresql://... USE_PGVECTOR=true python -m pytest   # same suite on Postgres
 python tests/e2e/smoke_test.py --base http://localhost:3000             # live end-to-end checks
 ```
 
-The test suite covers auth and JWTs, rate limiting, SSE streaming, PDF and TXT ingestion, RAG citations, semantic search, Kanban and reports, quiz grading, the dashboard, the OpenAI client (with a fake HTTP transport), and **cross-user data isolation for every module**. It has been verified on SQLite and on PostgreSQL 16 with pgvector.
+The test suite covers auth and JWTs, rate limiting, SSE streaming, PDF and TXT ingestion, RAG citations, semantic search, Kanban and reports, quiz grading, the dashboard, the OpenAI, Anthropic, Gemini and Ollama clients (with fake HTTP transports), LLM-generated content with validation and fallbacks, provider error handling, re-indexing, and **cross-user data isolation for every module**. It has been verified on SQLite and on PostgreSQL 16 with pgvector.
 
 CI (GitHub Actions) is defined in [`.github/ci/ci.yml`](.github/ci/ci.yml). See [.github/ci/README.md](.github/ci/README.md) for the one-line command that enables it.
 
@@ -91,7 +115,7 @@ CI (GitHub Actions) is defined in [`.github/ci/ci.yml`](.github/ci/ci.yml). See 
 ```
 ├── backend/                FastAPI app
 │   ├── app/
-│   │   ├── ai/             provider interfaces, mock + OpenAI-compatible providers
+│   │   ├── ai/             provider interfaces; mock, OpenAI-compatible, Anthropic, Gemini, Ollama; JSON output
 │   │   ├── core/           security (hashing/JWT), deps, rate limiting, logging
 │   │   ├── db/             SQLAlchemy models & session
 │   │   ├── routers/        auth, conversations, documents, knowledge, productivity, learning, dashboard
@@ -124,7 +148,11 @@ CI (GitHub Actions) is defined in [`.github/ci/ci.yml`](.github/ci/ci.yml). See 
 | Docker: `required variable SECRET_KEY is missing` | Run `cp .env.example .env` and set `SECRET_KEY`. |
 | Docker: `extension "vector" is not available` | Use the `pgvector/pgvector` image, not plain `postgres`. On managed Postgres, enable the `vector` extension (needs admin rights) or set `USE_PGVECTOR=false`. |
 | App refuses to start: `SECRET_KEY must be set to a strong random value` | This is intentional when `ENVIRONMENT=production`. Generate one with `python -c "import secrets;print(secrets.token_urlsafe(48))"`. |
-| Search/RAG results got worse after switching to OpenAI | Old vectors came from the mock embedder. Re-upload documents and re-save notes so all embeddings come from the same model. |
+| Search/RAG results got worse (or empty) after switching embedding provider | Old vectors came from a different model. Open **Settings → AI & system → Re-index**. |
+| Quizzes/flashcards show a "rule-based" badge with a real provider configured | The model's output failed validation twice or the call failed. Check the backend log (`structured generation failed` / `invalid structured output`). Small local models may need a bigger one, e.g. `OLLAMA_MODEL=qwen2.5:7b`. |
+| `no such column: quizzes.meta` (or similar) after updating | Run `cd backend && alembic upgrade head`. Databases created by the app's auto `create_all` (no migration history) get new columns automatically on startup. |
+| `AI provider error: … 401` | Wrong or missing API key for the selected provider. Settings shows the exact problem. |
+| Ollama works locally but not in Docker | Compose uses `OLLAMA_DOCKER_URL` (default `http://host.docker.internal:11434`). Make Ollama listen on all interfaces: `OLLAMA_HOST=0.0.0.0 ollama serve`. |
 | `429 Rate limit exceeded` | Too many requests per minute from one IP. Wait, or raise `RATE_LIMIT_PER_MINUTE`. |
 
 ## Documentation

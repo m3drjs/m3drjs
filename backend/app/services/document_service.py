@@ -12,7 +12,9 @@ from sqlalchemy.orm import Session
 
 from app.ai.registry import get_embedder, get_llm
 from app.ai.base import Message
+from app.ai.mock import MockLLMProvider
 from app.db import models
+from app.services import ai_generation
 from app.services.vector_store import search as vector_search
 
 MAX_CHUNK_CHARS = 1200
@@ -162,10 +164,11 @@ def process_document(db: Session, doc: models.Document, raw: bytes) -> None:
             db.add(chunk)
 
         # Generate a summary with the configured LLM.
-        summary, key_points = _summarize(text)
+        summary, key_points, meta = _summarize([c[0] for c in chunks])
         db_doc.summary = {
             "summary": summary,
             "key_points": key_points,
+            **meta,
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "chunk_count": len(chunks),
         }
@@ -180,28 +183,14 @@ def process_document(db: Session, doc: models.Document, raw: bytes) -> None:
             db.commit()
 
 
-def _summarize(text: str) -> tuple[str, list[str]]:
+def _summarize(sections: list[str]) -> tuple[str, list[str], dict]:
+    """LLM map-reduce summary when a generative model is configured; extractive otherwise."""
     llm = get_llm()
-    prompt = (
-        "You are a document summarizer. Produce a concise 3-5 sentence summary "
-        "followed by 5 key bullet points. Use the format:\n"
-        "SUMMARY:\n<summary>\nKEY_POINTS:\n- point 1\n- point 2 ...\n\n"
-        f"DOCUMENT:\n{text[:6000]}"
-    )
-    out = llm.complete([Message(role="user", content=prompt)])
-    summary = ""
-    key_points: list[str] = []
-    if "KEY_POINTS:" in out:
-        s, k = out.split("KEY_POINTS:", 1)
-        summary = s.replace("SUMMARY:", "").strip()
-        key_points = [
-            line.strip("- ").strip()
-            for line in k.strip().splitlines()
-            if line.strip()
-        ]
-    else:
-        summary = out.strip()
-    return summary, key_points[:8]
+    result = ai_generation.llm_summary(llm, sections)
+    if result is not None:
+        return result[0], result[1], {"generator": "llm", "provider": llm.name, "model": llm.model}
+    summary, points = MockLLMProvider().extractive_summary("\n".join(sections)[:20000])
+    return summary, points, {"generator": "rules", "provider": "builtin", "model": "extractive"}
 
 
 # --------------------------- retrieval / RAG ------------------------------
@@ -216,14 +205,10 @@ def ask_question(db: Session, doc: models.Document, question: str, top_k: int = 
         k=top_k,
         filters=[models.DocumentChunk.document_id == doc.id],
     )
-    context = "\n\n".join(f"[Chunk {c.index}] (p.{c.page_start})\n{c.content}" for _, c in results)
+    blocks = [f"(page {c.page_start or '?'})\n{c.content}" for _, c in results]
 
     llm = get_llm()
-    system = (
-        "You are a helpful assistant that answers questions strictly using the "
-        "provided document context. Cite the chunk/page when possible.\n\n"
-        f"CONTEXT:\n{context}"
-    )
+    system = ai_generation.rag_system_prompt(blocks)
     answer = llm.complete(
         [
             Message(role="system", content=system),

@@ -58,7 +58,9 @@ def _keywords(text: str) -> set[str]:
 
 class MockEmbeddingProvider(EmbeddingProvider):
     name = "mock"
+    model = "hash-bow-v1"
     dim: int = 384
+    batch_size = 10_000
 
     def __init__(self, dim: int = 384, seed: int = 42):
         self.dim = dim
@@ -68,7 +70,7 @@ class MockEmbeddingProvider(EmbeddingProvider):
         h = hashlib.md5(token.encode("utf-8")).digest()
         return int.from_bytes(h[:4], "big") % self.dim
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
+    def _embed_batch(self, texts: list[str]) -> list[list[float]]:
         vectors: list[list[float]] = []
         for text in texts:
             vec = [0.0] * self.dim
@@ -92,6 +94,7 @@ class MockEmbeddingProvider(EmbeddingProvider):
 class MockLLMProvider(LLMProvider):
     name = "mock"
     model = "mock-model"
+    generative = False
 
     def __init__(self, seed: int = 42):
         self._seed = seed
@@ -112,7 +115,7 @@ class MockLLMProvider(LLMProvider):
         return ""
 
     # ----- public API --------------------------------------------------
-    def complete(self, messages: list[Message], **kwargs) -> str:
+    def complete(self, messages: list[Message], **kwargs) -> str:  # noqa: D401
         user_q = self._last_user(messages).strip()
         context = self._extract_context(messages).strip()
 
@@ -130,8 +133,8 @@ class MockLLMProvider(LLMProvider):
             bullets = "\n".join(f"- {s[:400]}" for _, _, s in best)
             return (
                 f"Here is what I found in your documents:\n\n{bullets}\n\n"
-                "_Answer extracted by the offline mock model — configure an "
-                "OpenAI-compatible provider for generative answers._"
+                "_Answer extracted by the offline mock model — set AI_PROVIDER to "
+                "openai, anthropic, gemini or ollama for generative answers._"
             )
 
         if "DOCUMENT:" in user_q:
@@ -147,7 +150,7 @@ class MockLLMProvider(LLMProvider):
             "to get generative answers."
         )
 
-    def stream(self, messages: list[Message], **kwargs) -> Iterator[str]:
+    def stream(self, messages: list[Message], **kwargs) -> Iterator[str]:  # noqa: D401
         text = self.complete(messages, **kwargs)
         # Stream word-by-word for a realistic token feel.
         for word in text.split(" "):
@@ -172,7 +175,8 @@ class MockLLMProvider(LLMProvider):
         top = [s for s in sents if s in top]
         return " ".join(top)
 
-    def _structured_summary(self, text: str) -> str:
+    def extractive_summary(self, text: str) -> tuple[str, list[str]]:
+        """Deterministic summary + key points (also the fallback for real models)."""
         summary = self._summarize(text, max_sentences=4) or "The document contains no extractable text."
         counts = Counter(
             t for t in _tokenize(text) if t not in _STOPWORDS and len(t) > 3 and not t.isdigit()
@@ -186,5 +190,9 @@ class MockLLMProvider(LLMProvider):
                     break
             if len(points) >= 5:
                 break
+        return summary, points
+
+    def _structured_summary(self, text: str) -> str:
+        summary, points = self.extractive_summary(text)
         bullets = "\n".join(f"- {p}" for p in points) or "- (no key points found)"
         return f"SUMMARY:\n{summary}\nKEY_POINTS:\n{bullets}"

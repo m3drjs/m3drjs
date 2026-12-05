@@ -6,22 +6,30 @@ from collections.abc import Iterator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.ai.base import Message
+from app.ai.base import Message, ProviderError
 from app.ai.registry import get_llm
 from app.db import models
+from app.services import ai_generation
 
 
 def create_conversation(db: Session, user: models.User, title: str | None, model: str | None, system_prompt: str | None) -> models.Conversation:
     conv = models.Conversation(
         user_id=user.id,
         title=title or "New conversation",
-        model=model or "mock-model",
+        model=model or _active_model(),
         system_prompt=system_prompt,
     )
     db.add(conv)
     db.commit()
     db.refresh(conv)
     return conv
+
+
+def _active_model() -> str:
+    try:
+        return get_llm().model
+    except ProviderError:
+        return "unconfigured"
 
 
 def list_conversations(db: Session, user_id: int, page: int, page_size: int):
@@ -81,7 +89,7 @@ def _document_context(db: Session, user_id: int, query: str, k: int = 4):
     results = vector_search(
         models.DocumentChunk, db, user_id=user_id, query_vector=qv, k=k, threshold=0.03
     )
-    context = "\n\n".join(f"[{c.document.original_name} p.{c.page_start}]\n{c.content}" for _, c in results)
+    blocks = [f"{c.document.original_name} (page {c.page_start or '?'})\n{c.content}" for _, c in results]
     citations = [
         {
             "chunk_id": c.id,
@@ -93,7 +101,7 @@ def _document_context(db: Session, user_id: int, query: str, k: int = 4):
         }
         for s, c in results
     ]
-    return context, citations
+    return blocks, citations
 
 
 def generate_reply(
@@ -114,15 +122,9 @@ def generate_reply(
 
     citations: list[dict] = []
     if use_documents:
-        context, citations = _document_context(db, conv.user_id, user_text)
-        if context:
-            history.insert(
-                0,
-                Message(
-                    role="system",
-                    content="Answer using the user's documents below and cite sources.\n\nCONTEXT:\n" + context,
-                ),
-            )
+        blocks, citations = _document_context(db, conv.user_id, user_text)
+        if blocks:
+            history.insert(0, Message(role="system", content=ai_generation.rag_system_prompt(blocks)))
 
     if not conv.messages and conv.title in ("", "New conversation"):
         conv.title = _auto_title(user_text)

@@ -25,6 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState, PageHeader, Progress } from "@/components/ui/misc";
 import { useToast } from "@/components/ui/toast";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
+import { GeneratedBy, generatedSuffix } from "@/components/generated-by";
 
 type Tab = "quizzes" | "flashcards" | "plans" | "progress";
 
@@ -137,7 +138,7 @@ function QuizzesTab({ initialQuiz }: { initialQuiz: number | null }) {
         text: docId ? null : text,
         num_questions: num,
       });
-      toast(`Generated ${quiz.questions.length} questions`);
+      toast(`Generated ${quiz.questions.length} questions${generatedSuffix(quiz.meta)}`);
       setOpen(false);
       setTitle("");
       setText("");
@@ -177,9 +178,12 @@ function QuizzesTab({ initialQuiz }: { initialQuiz: number | null }) {
                   <Trash2 className="size-4 text-muted-foreground hover:text-red-400" />
                 </button>
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {q.questions.length} questions · {timeAgo(q.created_at)}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <span>
+                  {q.questions.length} questions · {timeAgo(q.created_at)}
+                </span>
+                <GeneratedBy meta={q.meta} />
+              </div>
               <Button className="mt-4 w-full" variant="outline" onClick={() => setActive(q)}>
                 <Play /> Take quiz
               </Button>
@@ -339,7 +343,7 @@ function FlashcardsTab() {
         text: docId ? null : text,
         count,
       });
-      toast(`${res.length} flashcards created`);
+      toast(`${res.length} flashcards created${generatedSuffix(res[0]?.meta)}`);
       setGenOpen(false);
       reload();
     } catch (e) {
@@ -394,6 +398,7 @@ function FlashcardsTab() {
               <p className="mt-3 border-t pt-3 text-sm font-medium text-violet-400">{c.back}</p>
               <div className="mt-3 flex gap-2 text-xs text-muted-foreground">
                 <Badge variant="secondary">ease {c.ease.toFixed(2)}</Badge>
+                <GeneratedBy meta={c.meta} />
                 {c.last_reviewed && <span>reviewed {timeAgo(c.last_reviewed)}</span>}
               </div>
             </Card>
@@ -517,6 +522,8 @@ function PlansTab() {
   const [title, setTitle] = React.useState("");
   const [goal, setGoal] = React.useState("");
   const [days, setDays] = React.useState(7);
+  const [planDoc, setPlanDoc] = React.useState("");
+  const { data: docs } = useApi<DocumentItem[]>("/documents?page_size=100");
   const [busy, setBusy] = React.useState(false);
   const [logging, setLogging] = React.useState<{ plan: StudyPlan; day: number; minutes: number } | null>(null);
   const [score, setScore] = React.useState(80);
@@ -524,8 +531,13 @@ function PlansTab() {
   async function create() {
     setBusy(true);
     try {
-      await api.post("/learning/study-plans", { title: title.trim() || "My study plan", goal, days });
-      toast("Study plan created");
+      const plan = await api.post<StudyPlan>("/learning/study-plans", {
+        title: title.trim() || "My study plan",
+        goal,
+        days,
+        document_id: planDoc ? Number(planDoc) : null,
+      });
+      toast(`Study plan created${generatedSuffix(plan.meta)}`);
       setOpen(false);
       setTitle("");
       setGoal("");
@@ -572,6 +584,7 @@ function PlansTab() {
                 <div>
                   <CardTitle>{p.title}</CardTitle>
                   <CardDescription>{p.goal || "No goal set"} · created {formatDate(p.created_at)}</CardDescription>
+                  <GeneratedBy meta={p.meta} className="mt-2" />
                 </div>
                 <button aria-label="Delete plan" onClick={() => remove(p)}>
                   <Trash2 className="size-4 text-muted-foreground hover:text-red-400" />
@@ -579,15 +592,24 @@ function PlansTab() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {p.schedule.map((s) => (
-                  <div key={s.day} className="flex items-center gap-3 rounded-lg border bg-muted/20 px-3 py-2 text-sm">
-                    <Badge>Day {s.day}</Badge>
-                    <span className="flex-1">{s.focus}</span>
-                    <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                      <Clock className="size-3" /> {s.minutes}m
-                    </span>
-                    <Button size="sm" variant="ghost" onClick={() => setLogging({ plan: p, day: s.day, minutes: s.minutes })}>
-                      Log
-                    </Button>
+                  <div key={s.day} className="rounded-lg border bg-muted/20 px-3 py-2 text-sm">
+                    <div className="flex items-center gap-3">
+                      <Badge>Day {s.day}</Badge>
+                      <span className="flex-1">{s.focus}</span>
+                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <Clock className="size-3" /> {s.minutes}m
+                      </span>
+                      <Button size="sm" variant="ghost" onClick={() => setLogging({ plan: p, day: s.day, minutes: s.minutes })}>
+                        Log
+                      </Button>
+                    </div>
+                    {!!s.tasks?.length && (
+                      <ul className="mt-1.5 list-disc space-y-0.5 pl-[4.5rem] text-xs text-muted-foreground">
+                        {s.tasks.map((t, i) => (
+                          <li key={i}>{t}</li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 ))}
               </CardContent>
@@ -608,6 +630,19 @@ function PlansTab() {
             <div className="space-y-2">
               <Label htmlFor="sp-goal">Goal</Label>
               <Textarea id="sp-goal" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="Pass the final exam with 90%+" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="sp-doc">Based on a document (optional)</Label>
+              <Select id="sp-doc" value={planDoc} onChange={(e) => setPlanDoc(e.target.value)}>
+                <option value="">— General plan —</option>
+                {(docs ?? [])
+                  .filter((d) => d.status === "ready")
+                  .map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.original_name}
+                    </option>
+                  ))}
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="sp-days">Duration: {days} days</Label>

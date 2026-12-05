@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 
-from sqlalchemy import Text, bindparam, cast, select
+from sqlalchemy import Text, bindparam, cast, func, select
 from sqlalchemy.types import UserDefinedType
 from sqlalchemy.orm import Session
 
@@ -51,8 +51,8 @@ def search(
     scored = []
     for row in rows:
         emb = row.embedding
-        if not emb:
-            continue
+        if not emb or len(emb) != len(query_vector):
+            continue  # missing, or produced by a different embedding model (needs re-index)
         score = cosine_similarity(query_vector, emb)
         if score >= threshold:
             scored.append((score, row))
@@ -76,7 +76,12 @@ def _search_pgvector(model_cls, db: Session, user_id, query_vector, k, threshold
     distance = emb.op("<=>")(cast(bindparam("qv", qv, type_=Text), _Vector()))
     stmt = (
         select(model_cls, (1 - distance).label("score"))
-        .where(model_cls.user_id == user_id, model_cls.embedding.isnot(None))
+        .where(
+            model_cls.user_id == user_id,
+            model_cls.embedding.isnot(None),
+            # Skip vectors from a different embedding model (different size) instead of erroring.
+            func.vector_dims(emb) == len(query_vector),
+        )
         .order_by(distance)
         .limit(k)
     )

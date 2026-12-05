@@ -41,6 +41,28 @@ def init_db() -> None:
 
     ensure_extensions()
     Base.metadata.create_all(bind=engine)
+    _add_missing_columns(Base.metadata)
+
+
+def _add_missing_columns(metadata) -> None:
+    """Dev convenience for databases created by ``create_all`` (no Alembic history):
+    ``create_all`` never alters existing tables, so add columns introduced by newer
+    versions. Alembic-managed databases are left alone (use ``alembic upgrade head``)."""
+    from sqlalchemy import inspect
+
+    insp = inspect(engine)
+    if insp.has_table("alembic_version"):
+        return
+    with engine.begin() as conn:
+        for table in metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                ddl_type = col.type.compile(dialect=engine.dialect)
+                conn.exec_driver_sql(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl_type}')
 
 
 def ensure_extensions(connection=None) -> None:

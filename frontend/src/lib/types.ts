@@ -48,7 +48,7 @@ export interface DocumentItem {
   error: string | null;
   page_count: number;
   char_count: number;
-  summary: { summary?: string; key_points?: string[]; chunk_count?: number };
+  summary: { summary?: string; key_points?: string[]; chunk_count?: number } & Partial<GenerationMeta>;
   created_at: string;
   updated_at: string;
   chunks?: { id: number; index: number; content: string; page_start: number | null; page_end: number | null }[];
@@ -123,6 +123,7 @@ export interface Quiz {
   title: string;
   document_id: number | null;
   questions: QuizQuestion[];
+  meta?: GenerationMeta | null;
   created_at: string;
 }
 
@@ -133,6 +134,7 @@ export interface Flashcard {
   back: string;
   last_reviewed: string | null;
   ease: number;
+  meta?: GenerationMeta | null;
   created_at: string;
 }
 
@@ -140,7 +142,8 @@ export interface StudyPlan {
   id: number;
   title: string;
   goal: string;
-  schedule: { day: number; focus: string; minutes: number }[];
+  schedule: { day: number; focus: string; minutes: number; tasks?: string[] }[];
+  meta?: GenerationMeta | null;
   created_at: string;
 }
 
@@ -170,4 +173,24 @@ export interface Dashboard {
   productivity: ProductivityReport;
   learning: LearningProgress;
   insights: string[];
+}
+
+/** Who produced a piece of AI content: a real LLM or the built-in rule-based fallback. */
+export interface GenerationMeta {
+  generator: "llm" | "rules";
+  provider: string;
+  model: string;
+}
+
+export interface AiStatus {
+  llm: { provider: string; model: string | null; generative: boolean; ok: boolean; error?: string };
+  embeddings: {
+    provider: string;
+    model: string | null;
+    dim: number;
+    identity: string | null;
+    ok: boolean;
+    error?: string;
+    index?: { vectors: number; stale: number; dim: number };
+  };
 }

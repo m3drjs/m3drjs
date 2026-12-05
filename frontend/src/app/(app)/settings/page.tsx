@@ -1,8 +1,8 @@
 "use client";
 import * as React from "react";
-import { Moon, Sun, Save, Cpu, ShieldCheck, LogOut } from "lucide-react";
+import { Moon, Sun, Save, Cpu, ShieldCheck, LogOut, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
-import type { User } from "@/lib/types";
+import type { AiStatus, User } from "@/lib/types";
 import { useAuth, useTheme } from "@/components/providers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,13 +27,33 @@ export default function SettingsPage() {
   const [memory, setMemory] = React.useState(user?.preferences?.enable_memory !== false);
   const [saving, setSaving] = React.useState(false);
   const [health, setHealth] = React.useState<Health | null>(null);
+  const [ai, setAi] = React.useState<AiStatus | null>(null);
+  const [reindexing, setReindexing] = React.useState(false);
+
+  const loadAi = React.useCallback(() => {
+    api.get<AiStatus>("/system/ai").then(setAi).catch(() => setAi(null));
+  }, []);
 
   React.useEffect(() => {
     fetch("/health")
       .then((r) => r.json())
       .then(setHealth)
       .catch(() => setHealth(null));
-  }, []);
+    loadAi();
+  }, [loadAi]);
+
+  async function reindex() {
+    setReindexing(true);
+    try {
+      const r = await api.post<{ chunks: number; notes: number; embedding: string }>("/system/reindex");
+      toast(`Re-indexed ${r.chunks} document chunks and ${r.notes} notes with ${r.embedding}`);
+      loadAi();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Re-index failed", "error");
+    } finally {
+      setReindexing(false);
+    }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -120,10 +140,39 @@ export default function SettingsPage() {
             <CardDescription>Provider configuration is managed by the server administrator via environment variables.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">AI provider</span>
-              <Badge>{health?.ai_provider ?? "unknown"}</Badge>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Language model</span>
+              <span className="flex items-center gap-2 text-right">
+                <Badge variant={!ai ? "secondary" : !ai.llm.ok ? "destructive" : ai.llm.generative ? "success" : "warning"}>
+                  {ai?.llm.provider ?? health?.ai_provider ?? "unknown"}
+                </Badge>
+                <code className="text-xs text-muted-foreground">{ai?.llm.model ?? "—"}</code>
+              </span>
             </div>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-muted-foreground">Embeddings</span>
+              <span className="flex items-center gap-2 text-right">
+                <Badge variant={!ai ? "secondary" : ai.embeddings.ok ? "default" : "destructive"}>{ai?.embeddings.provider ?? "unknown"}</Badge>
+                <code className="text-xs text-muted-foreground">
+                  {ai?.embeddings.model ?? "—"} · {ai?.embeddings.dim ?? "?"}d
+                </code>
+              </span>
+            </div>
+            {ai?.embeddings.index && (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted-foreground">Search index</span>
+                <span className="flex items-center gap-2">
+                  {ai.embeddings.index.stale > 0 ? (
+                    <Badge variant="warning">{ai.embeddings.index.stale} of {ai.embeddings.index.vectors} vectors outdated</Badge>
+                  ) : (
+                    <Badge variant="success">{ai.embeddings.index.vectors} vectors up to date</Badge>
+                  )}
+                  <Button size="sm" variant="outline" onClick={reindex} loading={reindexing} title="Re-embed all your documents and notes">
+                    <RefreshCw /> Re-index
+                  </Button>
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-muted-foreground">API status</span>
               <Badge variant={health?.status === "ok" ? "success" : "destructive"}>{health?.status ?? "unreachable"}</Badge>
@@ -136,10 +185,22 @@ export default function SettingsPage() {
               <span className="text-muted-foreground">Environment</span>
               <span>{health?.environment ?? "—"}</span>
             </div>
-            {health?.ai_provider === "mock" && (
+            {ai && !ai.llm.ok && (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500">{ai.llm.error}</p>
+            )}
+            {ai && !ai.embeddings.ok && (
+              <p className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-500">{ai.embeddings.error}</p>
+            )}
+            {ai?.llm.ok && !ai.llm.generative && (
               <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-500">
-                Running with the offline mock model. Set <code>AI_PROVIDER=openai</code> and <code>OPENAI_API_KEY</code> on the backend
-                to enable a real LLM (any OpenAI-compatible endpoint works).
+                Running with the offline mock model: answers are extractive and quizzes, flashcards, study plans and summaries use
+                built-in rules. Set <code>AI_PROVIDER</code> to <code>openai</code>, <code>anthropic</code>, <code>gemini</code> or{" "}
+                <code>ollama</code> (plus its API key) on the backend to have a real model write them.
+              </p>
+            )}
+            {(ai?.embeddings.index?.stale ?? 0) > 0 && (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-500">
+                Some documents or notes were embedded with a different model and are skipped by semantic search. Click Re-index to fix.
               </p>
             )}
           </CardContent>
