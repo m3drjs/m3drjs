@@ -1,0 +1,15 @@
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Node (not used by the site, but avoids committing any local installs)
+node_modules/
+npm-debug.log*
+
+# Screenshots / local QA artifacts
+*.png
+*.jpg
+!wordpress/**/*.jpg
+!wordpress/**/*.png
